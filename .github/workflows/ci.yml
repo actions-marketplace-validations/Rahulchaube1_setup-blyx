@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify-release:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blyx v0.6.0 via local action
+        id: blyx
+        uses: ./
+        with:
+          version: v0.6.0
+
+      - name: Verify toolchain binaries and outputs
+        shell: bash
+        run: |
+          echo "Installed version: ${{ steps.blyx.outputs.version }}"
+          echo "Install dir: ${{ steps.blyx.outputs.install-dir }}"
+          test "${{ steps.blyx.outputs.version }}" = "v0.6.0"
+          blyx --version
+          blyxc --version
+
+      - name: Compile and run Blyx smoke program
+        shell: bash
+        run: |
+          cat <<'EOF' > smoke.blyx
+          fn score(x: vector, w: vector) -> f64 {
+              dot(x, w)
+          }
+
+          fn main() {
+              let x = [2.0, 4.0, 6.0];
+              let w = [1.0, 2.0, 3.0];
+              println!(score(x, w));
+          }
+          EOF
+          out="$(blyx run smoke.blyx | tr -d '\r')"
+          echo "VM output: $out"
+          test "$out" = "28"
+
+      - name: Verify self-hosted native build (Linux & Windows x64)
+        if: runner.os == 'Linux' || runner.os == 'Windows'
+        shell: bash
+        run: |
+          if [[ "${RUNNER_OS}" == "Windows" ]]; then
+            blyxc build smoke.blyx --backend selfhost -o smoke.exe
+            native_out="$(./smoke.exe | tr -d '\r')"
+          else
+            blyxc build smoke.blyx --backend selfhost -o smoke
+            native_out="$(./smoke | tr -d '\r')"
+          fi
+          echo "Native output: $native_out"
+          test "$native_out" = "28"
+
+  verify-nightly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blyx nightly-2026-12-09 via local action
+        id: nightly
+        uses: ./
+        with:
+          version: nightly-2026-12-09
+
+      - name: Verify nightly toolchain
+        shell: bash
+        run: |
+          test "${{ steps.nightly.outputs.version }}" = "nightly-2026-12-09"
+          blyx --version
+          blyxc --version
